@@ -14,6 +14,9 @@
  *    position, so the scale need not start at zero; bars below it do), with its Wilson 95 % band, a dashed 50 % line and a "95% range below 50%"
  *    marker on the first pair whose whole 95 % range lies under 50 % inside the brush. With a
  *    View 1 / View 2 selection, a dotted line shows the same pairs without the selection.
+ *    A pair that holds only one of its two lengths (`oneSided`, e.g. "1–2" after a return in
+ *    play: only return winners, 0 %) is NOT a fair share: it is left off the line, the band, the
+ *    scale and the annotation, and a short note in its column says why (details in the tooltip).
  *  - BOTTOM, the context: how many points each pair holds (plain bars from zero, one colour).
  *    The split into winners and errors is details-on-demand (tooltip), not stacked segments.
  * Every series is labelled directly (panel titles and line-end labels); there is no legend box.
@@ -58,6 +61,9 @@ const RALLY_CODES = Object.freeze(Array.from({ length: Math.ceil(RALLY_CAP / 2) 
 const pairEnd = (r) => Math.min(r + 1, RALLY_CAP);
 /** First rally length of the pair containing exact length `r`. @param {number} r */
 const pairStart = (r) => (r >= RALLY_CAP ? RALLY_CAP : r - ((r - 1) % 2));
+
+/** Narrowest column (px) in which the "not drawn" note of a one-sided pair still fits. */
+const NOTE_MIN_STEP = 120;
 
 /** How each point ended (tooltip rows, details on demand). */
 const OUTCOMES = Object.freeze([
@@ -236,6 +242,7 @@ export function createRallyHorizonView(bodyEl, ctx) {
   const rateEndLabel = text(plot, "tva-rally__rate-label", 12).attr("font-weight", 700).attr("fill", "var(--tva-text)")
     .attr("dy", "0.35em");
   const annotationLayer = plot.append("g").attr("class", "tva-rally__annotation").attr("pointer-events", "none");
+  const noteLayer = plot.append("g").attr("class", "tva-rally__notes").attr("pointer-events", "none");
   const hitsLayer = plot.append("g").attr("class", "tva-rally__hits");
   const brushG = plot.append("g").attr("class", "tva-rally__brush tva-brush");
 
@@ -444,9 +451,13 @@ export function createRallyHorizonView(bodyEl, ctx) {
    */
   function tooltipModel(b) {
     const base = lastSnapshot && lastSnapshot.baseline;
+    // One-sided pair: say why its share is not on the line (who hits the last shot decides it).
+    const subtitle = b.oneSided
+      ? `${fmtCount(b.n)} points, all of exactly ${b.onlyLength} shots. Not drawn on the line: every ${b.onlyLength}-shot point ends on the ${b.onlyLength % 2 === 0 ? "returner" : "server"}'s shot, so this share is not comparable.`
+      : `${fmtCount(b.n)} points`;
     return {
       title: `Points of ${b.label} shots`,
-      subtitle: `${fmtCount(b.n)} points`,
+      subtitle,
       stats: {
         n: b.n,
         wins: b.wins,
@@ -526,7 +537,7 @@ export function createRallyHorizonView(bodyEl, ctx) {
     const maxN = Math.max(1, ...buckets.map((b) => b.n));
     yN.domain([0, maxN]).nice(3);
     // -- rate axis: 100 % down to the lowest 95% bound, floored to 10 %, never above 30 %
-    const lows = buckets.filter((b) => b.n > 0 && b.ci && Number.isFinite(b.ci.low)).map((b) => b.ci.low);
+    const lows = buckets.filter((b) => b.n > 0 && !b.oneSided && b.ci && Number.isFinite(b.ci.low)).map((b) => b.ci.low);
     const floor = Math.max(0, Math.min(0.3, Math.floor(Math.min(1, ...lows) * 10) / 10));
     yRate.domain([floor, 1]);
     parityLine.attr("y1", yRate(0.5)).attr("y2", yRate(0.5));
@@ -568,7 +579,8 @@ export function createRallyHorizonView(bodyEl, ctx) {
       .attr("height", (d) => Math.max(0, yN(0) - yN(d.n)));
 
     // -- top panel: win-share line + 95% band + markers (pairs with data only)
-    const withData = buckets.filter((b) => b.n > 0 && Number.isFinite(b.rawRate));
+    //    One-sided pairs are left out: their share only reflects who hits the last shot.
+    const withData = buckets.filter((b) => b.n > 0 && !b.oneSided && Number.isFinite(b.rawRate));
     const lineD = withData.length ? lineGen(withData) : "";
     const areaD = withData.length ? areaGen(withData) : "";
     if (instant) {
@@ -608,7 +620,7 @@ export function createRallyHorizonView(bodyEl, ctx) {
 
     // -- "95% range below 50%" annotation (about certainty, not size: the gap can be small): first pair inside the brush whose whole 95% range
     //    lies below 50% (an estimate that merely dips under 50% is not claimed)
-    const crossing = buckets.find((b) => b.inBrush && b.n >= LOW_SAMPLE_THRESHOLD && b.ci && b.ci.high < 0.5) || null;
+    const crossing = buckets.find((b) => b.inBrush && !b.oneSided && b.n >= LOW_SAMPLE_THRESHOLD && b.ci && b.ci.high < 0.5) || null;
     const ann = annotationLayer.selectAll("g.tva-rally__crossing").data(crossing ? [crossing] : [], () => "crossing")
       .join((enter) => {
         const g = enter.append("g").attr("class", "tva-rally__crossing").attr("opacity", 0);
@@ -631,6 +643,23 @@ export function createRallyHorizonView(bodyEl, ctx) {
     ann.select("path.tva-rally__crossing-marker").transition(t)
       .attr("transform", (d) => `translate(0,${markerY(d)}) rotate(180)`);
 
+    // -- note in the column of a one-sided pair (hidden when the columns are too narrow for it)
+    const noted = x.step() >= NOTE_MIN_STEP ? buckets.filter((b) => b.oneSided) : [];
+    const notes = noteLayer.selectAll("text.tva-rally__note").data(noted, (d) => d.r)
+      .join((enter) => {
+        const g = enter.append("text").attr("class", "tva-rally__note")
+          .attr("font-size", 11).attr("font-family", "var(--tva-font)").attr("fill", "var(--tva-text-2)")
+          .attr("text-anchor", "middle");
+        g.append("tspan").attr("class", "tva-rally__note-1").attr("font-weight", 600).text("not drawn:");
+        g.append("tspan").attr("class", "tva-rally__note-2").attr("dy", "1.2em");
+        return g;
+      });
+    // Between the dotted "without your selection" line (top) and the 50% line.
+    const noteY = Math.max(10, yRate(0.5) - 24);
+    notes.attr("transform", (d) => `translate(${xc(d.r)},${noteY})`);
+    notes.select("tspan.tva-rally__note-1").attr("x", 0);
+    notes.select("tspan.tva-rally__note-2").attr("x", 0).text((d) => `only ${d.onlyLength}-shot points`);
+
     // -- hit rects (keyboard targets; pointer hover goes through the brush overlay)
     const hits = hitsLayer.selectAll("rect.tva-rally__hit").data(buckets, (d) => d.r)
       .join((enter) => enter.append("rect").attr("class", "tva-rally__hit")
@@ -652,7 +681,9 @@ export function createRallyHorizonView(bodyEl, ctx) {
         }));
     hits.attr("x", (d) => x(d.r) - x.step() * x.paddingInner() / 2).attr("width", x.step())
       .attr("height", plotH)
-      .attr("aria-label", (d) => `Points of ${d.label} shots: ${fmtCount(d.n)} points, server won ${formatPct(d.rawRate)}`)
+      .attr("aria-label", (d) => (d.oneSided
+        ? `Points of ${d.label} shots: ${fmtCount(d.n)} points, all of exactly ${d.onlyLength} shots, share not comparable`
+        : `Points of ${d.label} shots: ${fmtCount(d.n)} points, server won ${formatPct(d.rawRate)}`))
       .attr("data-r", (d) => d.r);
 
     // -- pills + readout
