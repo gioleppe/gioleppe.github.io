@@ -85,7 +85,7 @@ export const STORY = Object.freeze({
     {
       id: "deep-short",
       title: "When the return lands deep",
-      text: "A deep return lands in the back half of the court, close to the server's baseline: the two bottom rows of the court. Here we keep short points (1 to 4 shots) that started with a deep return.",
+      text: "A deep return lands in the back half of the court, close to the server's baseline: the two bottom rows of the court. Here we keep short points (1 to 4 shots) that started with a deep return. The bottom chart draws no share for 1–2 shots: after a deep return those are only return winners, which the server always loses.",
       patch: { selectedReturnDepths: ["Deep", "VeryDeep"], rallyRangeBrush: [1, 4] },
       focus: ["court", "rally"],
       groups: [{ include: (p) => short(p) }, { include: (p) => short(p) && deep(p) }],

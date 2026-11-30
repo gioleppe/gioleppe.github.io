@@ -1337,6 +1337,10 @@ export class StateStore {
  * MCP counts the final error as a shot, so odd lengths end on the server's shot and even
  * lengths on the returner's: the exact-length win rate zig-zags for recording reasons alone.
  * Pairing one odd with one even length removes that artefact (guideline section 4.3).
+ * A pair in which only ONE of its two lengths has points is flagged `oneSided` (with that length
+ * in `onlyLength`): its share is the artefact again, not a fair mix. Example: after a return in
+ * play, "1–2" holds only 2-shot points, i.e. return winners, so the server "wins" 0% of them.
+ * View 3 leaves such a pair off the line and says why.
  * @param {ReadonlyArray<object>} buckets exact-length buckets (r = 1..RALLY_CAP)
  * @param {number} lo brush start
  * @param {number} hi brush end
@@ -1352,6 +1356,8 @@ export function pairBuckets(buckets, lo, hi) {
     const wins = sum("wins");
     const contextN = sum("contextN");
     const contextWins = sum("contextWins");
+    const filled = members.filter((b) => b.n > 0);
+    const oneSided = members.length === 2 && filled.length === 1;
     out.push(Object.freeze({
       r: start,
       lo: start,
@@ -1366,6 +1372,8 @@ export function pairBuckets(buckets, lo, hi) {
       rawRate: n > 0 ? wins / n : NaN,
       ci: Object.freeze(ciOf(wins, n)),
       inBrush: start <= hi && end >= lo,
+      oneSided,
+      onlyLength: oneSided ? filled[0].r : null,
       contextN,
       contextWins,
       contextRate: contextN > 0 ? contextWins / contextN : NaN,
