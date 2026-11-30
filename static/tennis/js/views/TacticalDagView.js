@@ -275,7 +275,7 @@ export function createTacticalDagView(bodyEl, ctx) {
   /**
    * Fit a node label into its horizontal room. Layer 2 keeps the single line
    * "label · n · win%". Outer layers wrap the name by measured width and put "n · win%" on a
-   * smaller final line. When the block is taller than the node pitch the label goes compact
+   * smaller final line (two lines, "x of" / "y · win%", when a selection makes it too wide). When the block is taller than the node pitch the label goes compact
    * (10 px, textSecondary); a line still wider than the room is glyph-compressed via textLength.
    * @param {import("./layout.js").NodeLayout} d
    * @param {number} maxWidth
@@ -288,11 +288,16 @@ export function createTacticalDagView(bodyEl, ctx) {
         const text = labelText(d);
         return [{ text, size, primary: true, width: measure(text, size), y: 0 }];
       }
-      const statsSize = Math.max(size - 2, 8);
+      const statsSize = Math.max(size - 2, 10);
       const stats = `${countText(d)} · ${win}`;
       const names = wrapWords(d.label, maxWidth, (s) => measure(s, size))
         .map((text) => ({ text, size, primary: true, width: measure(text, size), y: 0 }));
-      return [...names, { text: stats, size: statsSize, primary: false, width: measure(stats, statsSize), y: 0 }];
+      // Under a selection the count reads "x of y", too wide for the outer margins: break it
+      // after "of" ("x of" / "y · win%") instead of squeezing the glyphs to an unreadable width.
+      const cut = stats.indexOf(" of ");
+      const statLines = cut > 0 && measure(stats, statsSize) > maxWidth
+        ? [stats.slice(0, cut + 3), stats.slice(cut + 4)] : [stats];
+      return [...names, ...statLines.map((text) => ({ text, size: statsSize, primary: false, width: measure(text, statsSize), y: 0 }))];
     };
     let lines = build(LABEL_SIZE);
     let compact = false;
