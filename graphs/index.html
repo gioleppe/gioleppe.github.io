@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Graph Sandbox — Planarity, Degree &amp; Betweenness</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app">
+    <header class="toolbar">
+      <div class="brand">
+        <span class="brand-dot"></span>
+        <span>Graph Sandbox</span>
+      </div>
+
+      <div class="tool-group" role="toolbar" aria-label="Editing tools">
+        <button class="btn active" id="mode-select" data-mode="select" title="Select, drag nodes, or double-click canvas to add a node">
+          Select / Move <kbd>1</kbd>
+        </button>
+        <button class="btn" id="mode-add-node" data-mode="add-node" title="Click canvas to add nodes">
+          + Node <kbd>2</kbd>
+        </button>
+        <button class="btn" id="mode-connect" data-mode="connect" title="Click two nodes to connect them">
+          Connect <kbd>3</kbd>
+        </button>
+        <button class="btn" id="mode-delete" data-mode="delete" title="Click a node or edge to remove it">
+          Delete <kbd>4</kbd>
+        </button>
+
+        <div class="tool-divider"></div>
+
+        <button class="btn" id="btn-undo" title="Undo last change (Ctrl+Z)" disabled>Undo</button>
+        <button class="btn btn-danger" id="btn-clear" title="Clear graph">Clear</button>
+      </div>
+
+      <div class="tool-group">
+        <select class="select" id="preset-select" title="Load a sample graph">
+          <option value="">Load preset…</option>
+          <option value="k4">K₄ (Planar, tangled)</option>
+          <option value="cube">Cube Q₃ (Planar)</option>
+          <option value="wheel">Wheel W₆ (Planar)</option>
+          <option value="bridge">Two Bridges (Planar)</option>
+          <option value="social">Social Network (Planar)</option>
+          <option value="k5">K₅ (Non-planar, 1 crossing)</option>
+          <option value="k33">K₃,₃ (Non-planar, 1 crossing)</option>
+          <option value="petersen">Petersen Graph (Non-planar)</option>
+        </select>
+
+        <button class="btn" id="btn-force" title="Run force-directed layout">Spring Layout</button>
+        <button class="btn btn-primary" id="btn-planar" title="Find exact planar embedding (0 crossings) or minimum-crossing embedding">
+          Make Planar
+        </button>
+      </div>
+    </header>
+
+    <main class="workspace">
+      <section class="canvas-pane">
+        <div class="canvas-hint" id="canvas-hint">
+          Drag nodes to move · Double-click empty space to add a node · Del removes selection
+        </div>
+        <div class="canvas-stage">
+          <svg id="graph-svg" class="graph-svg" viewBox="0 0 900 620" preserveAspectRatio="xMidYMid meet">
+            <g id="edges-layer"></g>
+            <g id="preview-layer"></g>
+            <g id="crossings-layer"></g>
+            <g id="nodes-layer"></g>
+          </svg>
+        </div>
+
+        <div class="status-bar">
+          <span class="pill" id="stat-nodes">Nodes: 0</span>
+          <span class="pill" id="stat-edges">Edges: 0</span>
+          <span class="pill" id="stat-components">Components: 0</span>
+          <span class="pill" id="stat-max-core">Max Core: 0</span>
+          <span class="pill ok" id="stat-crossings">Crossings: 0</span>
+        </div>
+      </section>
+
+      <aside class="sidebar">
+        <section class="panel-section">
+          <h2 class="panel-title">Planarity</h2>
+          <div class="planarity-box" id="planarity-box">
+            Click <strong>Make Planar</strong> to test planarity and compute the most planar embedding.
+          </div>
+        </section>
+
+        <section class="panel-section">
+          <h2 class="panel-title">Visualization</h2>
+          <div class="control-row">
+            <label for="color-mode">Node color by</label>
+            <select class="select" id="color-mode">
+              <option value="degree" selected>Degree</option>
+              <option value="kcore">k-Core</option>
+              <option value="betweenness">Betweenness</option>
+              <option value="uniform">Uniform</option>
+            </select>
+          </div>
+          <div class="control-row">
+            <label for="size-mode">Node size by</label>
+            <select class="select" id="size-mode">
+              <option value="fixed">Fixed</option>
+              <option value="degree" selected>Degree</option>
+              <option value="kcore">k-Core</option>
+              <option value="betweenness">Betweenness</option>
+            </select>
+          </div>
+          <label class="checkbox-row">
+            <input type="checkbox" id="chk-show-metrics" checked />
+            Show degree, core &amp; betweenness badges
+          </label>
+          <label class="checkbox-row">
+            <input type="checkbox" id="chk-highlight-crossings" checked />
+            Highlight edge crossings
+          </label>
+          <label class="checkbox-row">
+            <input type="checkbox" id="chk-normalize-bc" checked />
+            Normalize betweenness [0, 1]
+          </label>
+
+          <div class="legend" id="legend">
+            <div class="legend-bar" id="legend-bar"></div>
+            <div class="legend-labels">
+              <span id="legend-min">0</span>
+              <span id="legend-title">Degree</span>
+              <span id="legend-max">0</span>
+            </div>
+          </div>
+        </section>
+
+        <section class="panel-section" id="selection-section" style="display: none;">
+          <h2 class="panel-title">Selected</h2>
+          <div class="selected-card" id="selected-card"></div>
+        </section>
+
+        <section class="panel-section" style="flex: 1; border-bottom: none;">
+          <h2 class="panel-title">
+            <span>Node Metrics</span>
+            <span style="font-weight: 400; text-transform: none;">click header to sort</span>
+          </h2>
+          <div class="table-wrap">
+            <table class="metrics-table">
+              <thead>
+                <tr>
+                  <th data-sort="label">Node</th>
+                  <th class="num" data-sort="degree">Deg</th>
+                  <th class="num" data-sort="kcore">Core</th>
+                  <th class="num" data-sort="betweenness">Betweenness</th>
+                </tr>
+              </thead>
+              <tbody id="metrics-tbody"></tbody>
+            </table>
+          </div>
+        </section>
+      </aside>
+    </main>
+  </div>
+
+  <script src="graph-algorithms.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
