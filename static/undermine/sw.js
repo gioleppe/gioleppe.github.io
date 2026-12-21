@@ -1,4 +1,4 @@
-const CACHE_NAME = 'undermine-2026.12.20.1251';
+const CACHE_NAME = 'undermine-2026.12.21.2203';
 const APP_SHELL = [
   './',
   './index.html',
